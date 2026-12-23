@@ -1,0 +1,19 @@
+name = "jy-private-ledger"
+main = "worker.mjs"
+compatibility_date = "2025-12-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "jacobyuryev.com/fin", zone_name = "jacobyuryev.com" },
+  { pattern = "jacobyuryev.com/fin/*", zone_name = "jacobyuryev.com" }
+]
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "Vault"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Vault"]
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true

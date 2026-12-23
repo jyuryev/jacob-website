@@ -1,0 +1,106 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"><title>Ledger · Private</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#162d29;font:14px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}header{background:#103d35;color:white}header div,main{max-width:1180px;margin:auto;padding:23px 32px}header div,.row{display:flex;align-items:center;justify-content:space-between;gap:13px}strong{font:27px Georgia}nav{display:flex;gap:5px;overflow:auto;margin:0 0 20px}button,select,input,.btn{font:inherit;border:1px solid #d8dfda;border-radius:8px;background:white;color:inherit;padding:8px 12px;cursor:pointer;max-width:100%}button:hover,.btn:hover,select:hover{border-color:#198269}nav button{background:transparent;border:0;white-space:nowrap}button.active,.primary{background:#125746;color:white}header select{background:#215449;border-color:#477068}h1{font:34px Georgia;letter-spacing:-1px;margin:6px 0 20px}h2{font-size:17px;margin:0 0 14px}small,.muted,p{color:#60716c;font-size:13px}header small{color:#cbdfd5}section{padding:21px;background:white;border:1px solid #dde4de;border-radius:15px;min-width:0;overflow:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin-bottom:15px}.wide{grid-template-columns:1.35fr 1fr}.num{font-size:clamp(21px,2.2vw,32px);letter-spacing:-1px;font-weight:550;margin:4px 0}.hero{background:#103d35;color:white}.hero small{color:#c7ded3}.hero .num{font-size:36px}.line{padding:12px 0;border-top:1px solid #edf0ec}.line:first-child{border:0}.bar{height:7px;border-radius:8px;background:#edf1ed;margin:9px 0;overflow:hidden}.bar i{display:block;height:100%;background:#24886b}.warn{color:#a75423}.pos,a{color:#077758}.tag{font-size:12px;padding:4px 8px;border-radius:6px;background:#edf4ef;white-space:nowrap}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:11px 8px;border-bottom:1px solid #ebefec}th{font-weight:500;font-size:12px;color:#64736c}td:last-child,th:last-child{text-align:right;white-space:nowrap}input[type=number]{width:115px;text-align:right}input{cursor:text}footer{margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}svg{width:100%;display:block;margin:12px 0}.wrap{flex-wrap:wrap}summary{cursor:pointer}#msg{color:#a75423}button.link{padding:0;border:0;color:#06765c;text-align:left} @media(max-width:760px){.wide{grid-template-columns:1fr}main,header div{padding:16px}section{padding:16px}.grid{gap:9px}header small{display:none}.row{gap:7px}h1{font-size:29px}}
+</style>
+<form id="lock" style="max-width:390px;margin:12vh auto;padding:32px">
+<small>PRIVATE &nbsp; / &nbsp; FINANCES</small><h1 style="margin-top:14px">Unlock Ledger</h1>
+<label id="pair">Select your device key once in this browser.<input style="margin:14px 0;width:100%" type=file id="device" accept=".json"></label>
+<input style="width:100%;letter-spacing:6px;font-size:22px" id="pin" type=password placeholder="PIN" inputmode=numeric pattern="[0-9]{4}" maxlength=4 required autofocus aria-label="PIN">
+<button class=primary style="width:100%;margin:15px 0">Unlock & refresh</button>
+<p role=status id="status"></p></form>
+<div id="dashboard" hidden><header><div><strong>◩ &nbsp;Ledger</strong><small>LEDGER &nbsp; / &nbsp; PRIVATE FINANCES</small><button style="background:#215449" onclick="location.reload()">Lock</button><select id="month" aria-label="Spending month"></select></div></header>
+<main><nav id="tabs"></nav><div id="msg"></div><div id="app"></div><footer><small id="stamp"></small><small id="synced"></small></footer><p>Fetched at unlock. Linked services sync periodically. Budget and category edits stay in this browser.</p></main></div>
+<script>
+const $=id=>document.getElementById(id),esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),sum=a=>a.reduce((s,x)=>s+x,0),money=c=>(c<0?'−':'')+'$'+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),cents=n=>Math.round(Number(n)*100),day=s=>Date.parse(s)/86400000;
+let D,P={},page=0,m,filter='',kind='',account='',T,A;
+try{P=JSON.parse(localStorage.getItem('jy-prefs')||'{}');}catch{}
+function save(feed=false){try{localStorage.setItem('jy-prefs',JSON.stringify(P));}catch{$('msg').textContent='Browser storage unavailable. Save your preferences before closing.'}render()}
+const labels=['Overview','Transactions','Budgets','Investments','Accounts','Receipts','Taxes'],groups=['Dining','Groceries','Transport','Shopping','Travel','Entertainment','Education','Other'],options=[...groups,'Review','Transfer','Income','Excluded'];
+function setup(){
+A=D.accounts;m=D.asof.slice(0,7);$('month').innerHTML=[...new Set([m,...D.rows.map(r=>r[0].slice(0,7))])].sort().reverse().map(x=>'<option value="'+esc(x)+'">'+new Date(x+'-01T12:00').toLocaleString('en-US',{month:'long',year:'numeric'})+'</option>').join('');
+$('month').onchange=e=>{m=e.target.value;render()};let seen={};
+T=D.rows.map(([date,a,name,v,cat,detail,pending],i)=>{
+let k=JSON.stringify([date,A[a][0],A[a][1],name,v]),key=k+(seen[k]=(seen[k]||0)+1);
+let g=({dining_drinks:'Dining',groceries:'Groceries',transportation:'Transport',shopping:'Shopping',travel:'Travel',entertainment:'Entertainment',education:'Education'})[cat]||'Other';
+if(/^(payment|credit card payment|yoshi( payment)?|venmo|standard transfer|american express card payment)$/i.test(name)||detail.includes('credit_card_payment')||/investment_retirement_transfer/.test(detail))g='Transfer';
+else if(cat==='income'&&v<0)g='Income';
+else if(cat==='transfers'||A[a][0].includes('Venmo')||/Kalshi|unidentified merchant/i.test(name)||v<0&&!/refund|credit/i.test(name))g='Review';
+return {date,a,name,v,cat,detail,pending,i,key,g}
+}).sort((a,b)=>b.date.localeCompare(a.date));T.forEach((t,i)=>t.i=i);
+let movable=t=>!t.pending&&t.v!==0&&(t.g==='Transfer'||t.cat==='transfers'&&/^(Transfer (to|from)|Wire .*Private|American Express Card Payment)/i.test(t.name));
+let pool=T.filter(movable),counter=t=>pool.filter(u=>u.a!==t.a&&u.v===-t.v&&Math.abs(day(u.date)-day(t.date))<=4);
+for(let t of pool){let u=counter(t);if(u.length===1&&counter(u[0]).length===1){t.g='Transfer';t.pair=u[0].a}}
+$('stamp').textContent='Data through '+D.asof+' · USD · '+T.length+' records';render()}
+const group=t=>P[t.key]||t.g,spend=t=>!t.pending&&groups.includes(group(t)),total=t=>sum(t.filter(spend).map(x=>x.v)),monthRows=x=>T.filter(t=>t.date.startsWith(x)),prev=()=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5)-2,1)).toISOString().slice(0,7),cut=()=>m===D.asof.slice(0,7)?+D.asof.slice(-2):31;
+const box=(n,v,d='')=>`<section><small>${n}</small><div class=num>${v}</div><small>${d}</small></section>`,line=(n,v)=>`<div class="row line"><div>${n}</div><b>${v}</b></div>`,bar=(v,b)=>`<div class=bar><i style="width:${Math.max(0,Math.min(100,v/(b||1)*100))}%;background:${v>b?'#c47744':'#24886b'}"></i></div>`,table=(h,b)=>'<table><tr>'+h.split('|').map(x=>'<th>'+x+'</th>').join('')+'</tr>'+b.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>',grid=(...x)=>'<div class=grid>'+x.join('')+'</div>',acct=i=>esc(A[i][0]+' · '+A[i][1])+(A.filter(x=>x[0]===A[i][0]&&x[1]===A[i][1]).length>1?' #'+(i+1):''),go=(p,k='')=>{page=p;kind=k;filter=account='';render();window.scrollTo(0,0)},input=(k,v,lab)=>`<input aria-label="${esc(lab)}" type=number min=0 step=.01 value="${v==null?'':v/100}" placeholder="USD" onchange="if(this.value==='')delete P['${k}'];else P['${k}']=cents(Math.max(0,this.value));save()">`;
+function trend(){let h=D.history,vs=h.map(x=>x[1]),lo=Math.min(...vs),hi=Math.max(...vs);if(vs.length<2)return '';let points=vs.map((v,i)=>[i*500/(vs.length-1),112-(v-lo)/(hi-lo||1)*100].join(',')).join(' ');return `<svg viewBox="-4 0 508 125"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#8ef1bf" stop-opacity=".38"/><stop offset="1" stop-color="#8ef1bf" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#fill)" points="0,125 ${points} 500,125"/><polyline fill="none" stroke="#96efbf" stroke-width="3" points="${points}"/>${points.split(' ').map((p,i)=>'<circle cx="'+p.split(',')[0]+'" cy="'+p.split(',')[1]+'" r="4" fill="#a1ffcf"><title>'+esc(h[i][0])+' · '+money(vs[i])+'</title></circle>').join('')}</svg><div class=row><small>${h[0][0]} · ${money(vs[0])}</small><small>${money(vs.at(-1)-vs[0])} change</small></div>`}
+function budget(g){let past=[...new Set(T.map(x=>x.date.slice(0,7)))].filter(x=>x<D.asof.slice(0,7)).sort().slice(-3).map(x=>total(monthRows(x).filter(t=>group(t)===g))).sort((a,b)=>a-b);return P['b'+g]??(g==='Education'?0:Math.max(0,Math.ceil((past[Math.floor(past.length/2)]||0)/2500)*2500))}
+function render(){
+$('tabs').innerHTML=labels.map((x,i)=>`<button class="${i===page?'active':''}" onclick="go(${i})">${x}</button>`).join('');
+let r=monthRows(m),old=monthRows(prev()).filter(t=>+t.date.slice(-2)<=cut()),review=r.filter(t=>!t.pending&&group(t)==='Review'),spent=total(r),bal=k=>sum(A.filter(a=>!k||a[2]===k).map(a=>a[3])),joint=sum(A.filter(a=>/tenants in common/i.test(a[1])).map(a=>a[3])),bills=D.bills.filter(x=>x[1]>=D.asof&&x[2]>0).sort((a,b)=>a[1].localeCompare(b[1])),cats=groups.map(g=>[g,total(r.filter(t=>group(t)===g)),budget(g),total(old.filter(t=>group(t)===g))]).sort((a,b)=>b[1]-a[1]),note='<p>Based on available records and category labels. Pending, review, transfers and income are excluded. Refunds reduce spending. Likely pairs use unique opposite amounts across accounts within four days. Assign a reimbursement to the original category to offset it in the month received.</p>',html='';
+if(page===0)html=`<div class="grid wide"><section class=hero><small>LINKED NET WORTH &nbsp; / &nbsp; ${D.asof}</small><div class=num>${money(bal())}</div><small>Excluding jointly titled accounts &nbsp; ${money(bal()-joint)}</small>${trend()}</section><section><h2>Cash & commitments</h2>${line('Cash balances',money(bal('depository')))}${line('Current card debt',money(-bal('credit')))}${line('Cash less card debt',money(bal('depository')+bal('credit')))}<p>Before tuition, pending activity and future bills.</p><button onclick="go(4)">See statement dates →</button></section></div>`+grid(box(m+' · Posted spend',money(spent),money(total(old))+' prior month through day '+cut()),box('Pending debits',money(sum(r.filter(t=>t.pending&&t.v>0).map(t=>t.v))),'Includes possible transfers'),box('Needs classification',review.length,`<button class=link onclick="go(1,'Review')">Review transactions →</button>`))+`<div class="grid wide"><section><div class=row><h2>Spending by category</h2><button class=link onclick="go(2)">Edit budgets →</button></div>${cats.filter(x=>x[1]).map(([g,v])=>`<div class=row><button class=link onclick="go(1,'${g}')">${g}</button><b>${money(v)}</b></div>${bar(v,cats[0][1])}`).join('')}${note}</section><section><h2>Largest posted expenses</h2>${r.filter(t=>spend(t)&&t.v>0).sort((a,b)=>b.v-a.v).slice(0,6).map(t=>line(esc(t.name)+'<br><small>'+t.date+'</small>',money(t.v))).join('')}<button onclick="go(1)">Open ledger →</button></section></div>`;
+if(page===1)html=`<section><div class="row wrap"><input type=search id=find placeholder="Merchant or amount" value="${esc(filter)}" oninput="filter=this.value;ledger()"><select aria-label="Category" onchange="kind=this.value;ledger()"><option value="">All activity</option>${['Posted spend','Pending',...options].map(x=>'<option '+(x===kind?'selected':'')+'>'+x+'</option>').join('')}</select><select aria-label="Account" onchange="account=this.value;ledger()"><option value="">All accounts</option>${A.map((x,i)=>'<option value="'+i+'" '+(account===String(i)?'selected':'')+'>'+acct(i)+'</option>').join('')}</select><button onclick="exportCSV()">Export CSV</button></div>${note}<div id=list></div></section>`;
+if(page===2){let plan=sum(cats.map(c=>c[2])),used=sum(cats.filter(c=>c[2]).map(c=>c[1]));html=grid(box('Monthly plan',money(plan)),box('Spent in budgeted categories',money(used)),box('Remaining',money(plan-used)))+'<section><h2>'+m+' · Monthly limits in USD</h2>'+table('Category|Prior period|Posted|Monthly limit|Left',cats.map(([g,v,b,o])=>[`<button class=link onclick="go(1,'${g}')">${g}</button>${bar(v,b||Math.max(v,1))}`,money(o),money(v),input('b'+g,b,g),b?money(b-v):'Unbudgeted']))+'<p>Starting limits use the median of up to three prior full calendar months, rounded up to $25. Education starts unbudgeted. Set zero to exclude a category from the plan. Limits apply across months. Prior period runs through the same day where available.</p>'+note+'</section>'}
+if(page===3){let h=D.positions.slice().sort((a,b)=>b[3]-a[3]),v=sum(h.map(x=>x[3])),agg={};for(let x of h)agg[x[1]]=(agg[x[1]]||0)+x[3];html=grid(box('Investment accounts',money(bal('investment'))),box('Reported positions',money(v)),box('Account less position totals',money(bal('investment')-v),'May include cash or timing differences'))+'<section><h2>Exposure across accounts · '+D.asof+'</h2>'+Object.entries(agg).sort((a,b)=>b[1]-a[1]).map(([k,n])=>line(esc(k)+' · '+(100*n/v).toFixed(1)+'%',money(n))+bar(n,v)).join('')+table('Symbol|Account|Units|Price date|Value|Value less basis',h.map(([i,s,q,n,b,date])=>[esc(s),acct(i),esc(q),esc(date||'—'),money(n),b==null?'—':money(n-b)]))+'<p>Includes jointly titled positions. Account balances already include holdings.</p></section><br><section><h2>Private investments · separate from linked balances</h2>'+line('Investment cost',input('cost',P.cost,'Cost'))+line('Latest personal mark',input('mark',P.mark,'Value'))+line('Illustrative multiple',P.cost&&P.mark!=null?(P.mark/P.cost).toFixed(2)+'×':'—')+'</section>'}
+if(page===4)html='<section><h2>Upcoming statement dates · as of '+D.asof+'</h2>'+table('Card|Due date|Reported minimum|Statement',bills.map(([i,d,v,b])=>[acct(i),d,money(b),money(v)]))+'<p>Statement amounts may include payments already made. Check the issuer for remaining amounts. Only available future dates are shown.</p></section><br><section><h2>Linked accounts</h2>'+table('Institution and account|Type|Balance date|Net balance',A.map(([bank,n,k,v,d],i)=>[acct(i),esc(k),'<span class="'+(!d||day(D.asof)-day(d)>3?'warn':'')+'">'+esc(d||'Unknown')+'</span>',v==null?'Unknown':money(v)]))+'<p>Amber dates are unknown or over three days old. Joint balances are counted in full. Numbers after duplicate names are local labels.</p></section>';
+if(page===5){let matches=D.receipts.map(([d,n,v,src])=>T.filter(t=>!t.pending&&t.v===v&&Math.abs(day(d)-day(t.date))<=5&&t.name.toLowerCase().includes(n.toLowerCase())));html='<section><h2>Receipt reconciliation · all dates</h2>'+table('Receipt|Mailbox|Total|Ledger match',D.receipts.map(([d,n,v,src],i)=>[esc(n)+'<br><small>'+esc(d)+'</small>',esc(src),money(v),matches[i].length===1&&matches.filter(x=>x.includes(matches[i][0])).length===1?'<span class=pos>Matched · '+matches[i][0].date+'</span>':'<span class=warn>Review</span>']))+'<p>Recent receipt search across Gmail, iCloud and Stanford Outlook. A match requires one posted debit with the same cents, merchant text and date within five days. Receipts never create expenses. Unmatched receipts may reflect pending, returned or unlinked payments.</p></section>'}
+if(page===6){let calc=(v,b,r)=>sum(b.map((x,i)=>Math.max(0,Math.min(v,(b[i+1]??Infinity)*100)-x*100)*r[i]/100)),fed=calc(P.ft,[0,12400,50400,105700,201775,256225,640600],[10,12,22,24,32,35,37]),ca=calc(P.ct,[0,11456,27157,42861,59498,75197,384109,460927,768213],[1,2,4,6,8,9.3,10.3,11.3,12.3])+Math.max(0,P.ct-1e8)*.01;
+html='<section><h2>2026 · Single filer, California</h2><p>Enter annual taxable ordinary income after deductions and taxes already withheld or paid. Bank deposits cannot determine those figures. Blank payments are treated as zero.</p>'+['Federal taxable income','California taxable income','Federal paid','California paid'].map((x,i)=>line(x,input(['ft','ct','fp','cp'][i],P[['ft','ct','fp','cp'][i]],x))).join('')+'</section><br>'+grid(...[fed,ca].map((x,i)=>box(i?'California estimate':'Federal estimate',isNaN(x)?'—':money(Math.round(x)),isNaN(x)?'Awaiting taxable income':'Less payments · '+money(Math.round(x)-(P[i?'cp':'fp']||0)))))+'<p>Planning estimate before credits. Excludes preferential investment rates, dependent student rules, AMT, payroll and self-employment taxes. Bracket calculations may differ from tax tables. <a href="https://www.irs.gov/publications/p505">IRS Publication 505</a> · <a href="https://www.ftb.ca.gov/forms/2026/2026-540-tax-rate-schedules.pdf">California schedules</a></p>'}
+$('app').innerHTML='<h1>'+labels[page]+'</h1>'+html;if(page===1)ledger();$('month').disabled=page>2}
+function visible(){return monthRows(m).filter(t=>(account===''||t.a===+account)&&(!kind||(kind==='Pending'?t.pending:kind==='Posted spend'?spend(t):!t.pending&&group(t)===kind))&&(t.name+' '+money(t.v).replaceAll(',','')).toLowerCase().includes(filter.toLowerCase().replace(/[$,]/g,'')))}
+function ledger(){let r=visible();$('list').innerHTML='<p>'+r.length+' results · Posted spend in view '+money(total(r))+'</p>'+table('Date|Merchant|Account|Category|Cash flow',r.map(t=>[t.date,esc(t.name)+'<br><small>'+esc(t.detail.replaceAll('_',' '))+(t.pair!=null?'<br>Likely pair · '+acct(t.pair):'')+'</small>',acct(t.a),t.pending?'Pending':`<select aria-label="Classify transaction" onchange="P[T[${t.i}].key]=this.value;save()">${options.map(g=>'<option '+(group(t)===g?'selected':'')+'>'+g+'</option>').join('')}</select>`,money(-t.v)]))}
+function download(name,v){let a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([v],{type:'application/octet-stream'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function exportCSV(){download('ledger-'+m+'.csv','Date,Merchant,Institution,Category,Pending,Cash flow USD\r\n'+visible().map(t=>[t.date,t.name,A[t.a][0],group(t),t.pending].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')+','+(-t.v/100).toFixed(2)).join('\r\n'))}
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+async function decrypt(record,packet){
+ const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},record.key,bytes(packet.box))
+ const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(packet.iv)},key,bytes(packet.body))
+ return JSON.parse(new TextDecoder().decode(data))
+}
+function dbRequest(req){return new Promise((ok,fail)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error)})}
+const openDB=indexedDB.open('ledger-device',1)
+openDB.onupgradeneeded=()=>openDB.result.createObjectStore('keys')
+const db=dbRequest(openDB)
+async function keys(){return (await db).transaction('keys','readwrite').objectStore('keys')}
+let record
+const ready=keys().then(s=>dbRequest(s.get('device'))).then(r=>{record=r;$('pair').hidden=!!r}).catch(()=>{})
+$('lock').onsubmit=async e=>{
+ e.preventDefault()
+ const status=$('status'),button=e.target.querySelector('button')
+ button.disabled=true
+ try{
+  await ready
+  const f=$('device').files[0]
+  if(f){
+   const data=JSON.parse(await f.text())
+   record={device:data.device,key:await crypto.subtle.importKey('jwk',data.key,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}
+  }
+  if(!record){status.textContent='Select your device key first.';return}
+  status.textContent='Fetching the latest encrypted ledger…'
+  const body=JSON.stringify({device:record.device,pin:$('pin').value})
+  $('pin').value=''
+  const res=await fetch('/fin/open',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body})
+  if(!res.ok){
+   status.textContent=res.status===429?'Too many attempts. Try again in 15 minutes.':res.status===403?'Check your PIN or device key.':'Sync unavailable. Try again shortly.'
+   $('pair').hidden=false
+   return
+  }
+  const packet=await res.json()
+  D=await decrypt(record,packet)
+  if(f)await dbRequest((await keys()).put(record,'device'))
+  $('device').value=''
+  $('synced').textContent='Last delivery · '+new Date(packet.updated).toLocaleString()
+  setup()
+  $('lock').hidden=true
+  $('dashboard').hidden=false
+  let timer
+  const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>location.reload(),600000)}
+  for(const event of ['pointerdown','keydown','scroll'])window.addEventListener(event,reset)
+  reset()
+ }catch{status.textContent='Could not open the ledger. Check your device key and connection.';$('pair').hidden=false}
+ finally{button.disabled=false}
+}
+window.addEventListener('pagehide',()=>{$('dashboard').hidden=true})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+</script></html>
