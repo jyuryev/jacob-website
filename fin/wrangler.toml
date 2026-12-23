@@ -7,12 +7,11 @@ routes = [
   { pattern = "jacobyuryev.com/fin", zone_name = "jacobyuryev.com" },
   { pattern = "jacobyuryev.com/fin/*", zone_name = "jacobyuryev.com" }
 ]
-[[durable_objects.bindings]]
-name = "VAULT"
-class_name = "Vault"
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["Vault"]
+# Bind the existing initialized pinvault database and set the UPLOAD secret before CLI deployment.
+[[d1_databases]]
+binding = "VAULT"
+database_name = "jy-ledger-ciphertext"
+database_id = "63f0eac6-8cc2-4461-9bab-c0787c146a25"
 [[rules]]
 type = "Text"
 globs = ["**/*.html"]
