@@ -4,7 +4,6 @@
 </style>
 <form id="lock" style="max-width:390px;margin:12vh auto;padding:32px">
 <small>PRIVATE &nbsp; / &nbsp; FINANCES</small><h1 style="margin-top:14px">Unlock Ledger</h1>
-<label id="pair">Select your device key once in this browser.<input style="margin:14px 0;width:100%" type=file id="device" accept=".json"></label>
 <input style="width:100%;letter-spacing:6px;font-size:22px" id="pin" type=password placeholder="PIN" inputmode=numeric pattern="[0-9]{4}" maxlength=4 required autofocus aria-label="PIN">
 <button class=primary style="width:100%;margin:15px 0">Unlock & refresh</button>
 <p role=status id="status"></p></form>
@@ -51,45 +50,21 @@ function visible(){return monthRows(m).filter(t=>(account===''||t.a===+account)&
 function ledger(){let r=visible();$('list').innerHTML='<p>'+r.length+' results · Posted spend in view '+money(total(r))+'</p>'+table('Date|Merchant|Account|Category|Cash flow',r.map(t=>[t.date,esc(t.name)+'<br><small>'+esc(t.detail.replaceAll('_',' '))+(t.pair!=null?'<br>Likely pair · '+acct(t.pair):'')+'</small>',acct(t.a),t.pending?'Pending':`<select aria-label="Classify transaction" onchange="P[T[${t.i}].key]=this.value;save()">${options.map(g=>'<option '+(group(t)===g?'selected':'')+'>'+g+'</option>').join('')}</select>`,money(-t.v)]))}
 function download(name,v){let a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([v],{type:'application/octet-stream'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function exportCSV(){download('ledger-'+m+'.csv','Date,Merchant,Institution,Category,Pending,Cash flow USD\r\n'+visible().map(t=>[t.date,t.name,A[t.a][0],group(t),t.pending].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')+','+(-t.v/100).toFixed(2)).join('\r\n'))}
-const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
-async function decrypt(record,packet){
- const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},record.key,bytes(packet.box))
- const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])
- const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(packet.iv)},key,bytes(packet.body))
- return JSON.parse(new TextDecoder().decode(data))
-}
-function dbRequest(req){return new Promise((ok,fail)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error)})}
-const openDB=indexedDB.open('ledger-device',1)
-openDB.onupgradeneeded=()=>openDB.result.createObjectStore('keys')
-const db=dbRequest(openDB)
-async function keys(){return (await db).transaction('keys','readwrite').objectStore('keys')}
-let record
-const ready=keys().then(s=>dbRequest(s.get('device'))).then(r=>{record=r;$('pair').hidden=!!r}).catch(()=>{})
 $('lock').onsubmit=async e=>{
  e.preventDefault()
  const status=$('status'),button=e.target.querySelector('button')
  button.disabled=true
  try{
-  await ready
-  const f=$('device').files[0]
-  if(f){
-   const data=JSON.parse(await f.text())
-   record={device:data.device,key:await crypto.subtle.importKey('jwk',data.key,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}
-  }
-  if(!record){status.textContent='Select your device key first.';return}
   status.textContent='Fetching the latest encrypted ledger…'
-  const body=JSON.stringify({device:record.device,pin:$('pin').value})
+  const body=JSON.stringify({pin:$('pin').value})
   $('pin').value=''
   const res=await fetch('/fin/open',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body})
   if(!res.ok){
-   status.textContent=res.status===429?'Too many attempts. Try again in 15 minutes.':res.status===403?'Check your PIN or device key.':'Sync unavailable. Try again shortly.'
-   $('pair').hidden=false
+   status.textContent=res.status===429?'Too many attempts. Try again in 15 minutes.':res.status===403?'Incorrect PIN.':'Sync unavailable. Try again shortly.'
    return
   }
   const packet=await res.json()
-  D=await decrypt(record,packet)
-  if(f)await dbRequest((await keys()).put(record,'device'))
-  $('device').value=''
+  D=packet.data
   $('synced').textContent='Last delivery · '+new Date(packet.updated).toLocaleString()
   setup()
   $('lock').hidden=true
@@ -98,7 +73,7 @@ $('lock').onsubmit=async e=>{
   const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>location.reload(),600000)}
   for(const event of ['pointerdown','keydown','scroll'])window.addEventListener(event,reset)
   reset()
- }catch{status.textContent='Could not open the ledger. Check your device key and connection.';$('pair').hidden=false}
+ }catch{status.textContent='Could not open the ledger. Try again shortly.'}
  finally{button.disabled=false}
 }
 window.addEventListener('pagehide',()=>{$('dashboard').hidden=true})
